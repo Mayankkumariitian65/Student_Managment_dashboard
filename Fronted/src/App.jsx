@@ -6,19 +6,22 @@ import {
   Navigate
 } from "react-router-dom";
 
-import {
-  AuthProvider
-} from "./context/AuthContext";
 import { useAuth } from "./context/useAuth";
+import { AuthProvider } from "./context/AuthContext.jsx";
 
 import Login from "./Pages/Login";
 import Register from "./Pages/Register";
 import Dashboard from "./Pages/Dashboard";
+
 import "./index.css";
 
-// Redirect according to logged-in user's role
+// Redirect user according to role
 function RoleHome() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return <div>Loading...</div>;
+  }
 
   if (!user) {
     return <Navigate to="/" replace />;
@@ -37,7 +40,11 @@ function RoleHome() {
 
 // Protect routes according to role
 function ProtectedRoute({ allowedRole, children }) {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return <div>Loading...</div>;
+  }
 
   if (!user) {
     return <Navigate to="/" replace />;
@@ -52,14 +59,24 @@ function ProtectedRoute({ allowedRole, children }) {
 
 // Prevent logged-in users from opening login/register
 function GuestRoute({ children }) {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
 
-  return user ? <RoleHome /> : children;
+  if (loading) {
+    return <div>Loading...</div>;
+  }
+
+  if (user) {
+    return <RoleHome />;
+  }
+
+  return children;
 }
 
+// Application routes
 function AppRoutes() {
   return (
     <Routes>
+      {/* Login */}
       <Route
         path="/"
         element={
@@ -69,6 +86,7 @@ function AppRoutes() {
         }
       />
 
+      {/* Register */}
       <Route
         path="/register"
         element={
@@ -98,12 +116,13 @@ function AppRoutes() {
         }
       />
 
-      {/* Old dashboard URL compatibility */}
+      {/* Old dashboard URL */}
       <Route
         path="/dashboard"
         element={<RoleHome />}
       />
 
+      {/* Unknown URLs */}
       <Route
         path="*"
         element={<RoleHome />}
@@ -112,6 +131,7 @@ function AppRoutes() {
   );
 }
 
+// Main App
 export default function App() {
   return (
     <BrowserRouter>
