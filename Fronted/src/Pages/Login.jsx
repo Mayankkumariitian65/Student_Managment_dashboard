@@ -18,10 +18,20 @@ export default function Login() {
     setLoading(true);
 
     try {
-      const user = await login(email, password);
-      navigate(user.role === "admin" ? "/dashboard" : "/dashboard");
+      const user = await login(email.trim(), password);
+
+      if (user.role === "admin") {
+        navigate("/admin/dashboard", { replace: true });
+      } else if (user.role === "student") {
+        navigate("/student/dashboard", { replace: true });
+      } else {
+        setError("Invalid user role. Please contact administrator.");
+      }
+
     } catch (err) {
-      setError(err.response?.data?.message || "Login failed");
+      setError(
+        err.response?.data?.message || err.message || "Login failed"
+      );
     } finally {
       setLoading(false);
     }
@@ -30,15 +40,20 @@ export default function Login() {
   return (
     <div className="auth-page">
       <div className="auth-card">
+
         <div className="auth-brand">
           <div className="brand-icon">S</div>
           <h2>Student<span>Hub</span></h2>
         </div>
 
         <h1>Welcome Back!</h1>
-        <p className="auth-subtitle">Login to manage your students</p>
+        <p className="auth-subtitle">
+          Login to manage your students
+        </p>
 
-        {error && <div className="error-message">{error}</div>}
+        {error && (
+          <div className="error-message">{error}</div>
+        )}
 
         <form onSubmit={handleSubmit}>
           <label>Email Address</label>
@@ -65,8 +80,10 @@ export default function Login() {
         </form>
 
         <p className="auth-footer">
-          Don't have an account? <Link to="/register">Create Account</Link>
+          Don't have an account?{" "}
+          <Link to="/register">Create Account</Link>
         </p>
+
       </div>
     </div>
   );

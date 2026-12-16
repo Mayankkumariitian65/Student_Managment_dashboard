@@ -1,13 +1,13 @@
 
 const User = require("../models/user");
 const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
 
 // REGISTER USER
 const registerUser = async (req, res) => {
   try {
     const { name, email, password } = req.body;
 
-    // Check required fields
     if (!name || !email || !password) {
       return res.status(400).json({
         success: false,
@@ -15,7 +15,6 @@ const registerUser = async (req, res) => {
       });
     }
 
-    // Check password length
     if (password.length < 6) {
       return res.status(400).json({
         success: false,
@@ -23,9 +22,10 @@ const registerUser = async (req, res) => {
       });
     }
 
-    // Check existing user
+    const normalizedEmail = email.trim().toLowerCase();
+
     const existingUser = await User.findOne({
-      email: email.toLowerCase()
+      email: normalizedEmail
     });
 
     if (existingUser) {
@@ -35,17 +35,16 @@ const registerUser = async (req, res) => {
       });
     }
 
-    // Hash password
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // Create user
+    // Public registration must never create an admin.
     const user = await User.create({
-      name,
-      email: email.toLowerCase(),
+      name: name.trim(),
+      email: normalizedEmail,
       password: hashedPassword
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: "User registered successfully",
       user: {
@@ -57,13 +56,17 @@ const registerUser = async (req, res) => {
     });
 
   } catch (error) {
-    res.status(500).json({
+    console.error("Register Error:", error);
+
+    return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Registration failed"
     });
   }
 };
 
+
+// LOGIN USER
 const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -75,9 +78,11 @@ const loginUser = async (req, res) => {
       });
     }
 
-    // Find user
+    const normalizedEmail = email.trim().toLowerCase();
+
+    // Fetch actual user from MongoDB
     const user = await User.findOne({
-      email: email.toLowerCase()
+      email: normalizedEmail
     });
 
     if (!user) {
@@ -87,7 +92,7 @@ const loginUser = async (req, res) => {
       });
     }
 
-    // Compare password
+    // Verify password
     const isMatch = await bcrypt.compare(
       password,
       user.password
@@ -100,10 +105,22 @@ const loginUser = async (req, res) => {
       });
     }
 
-    // Generate JWT
-    const token = require("jsonwebtoken").sign(
+    // Validate database role
+    if (!["admin", "student"].includes(user.role)) {
+      return res.status(403).json({
+        success: false,
+        message: "Invalid account role"
+      });
+    }
+
+    if (!process.env.JWT_SECRET) {
+      throw new Error("JWT_SECRET is not configured");
+    }
+
+    // Generate token with actual database role
+    const token = jwt.sign(
       {
-        id: user._id,
+        id: user._id.toString(),
         role: user.role
       },
       process.env.JWT_SECRET,
@@ -112,7 +129,7 @@ const loginUser = async (req, res) => {
       }
     );
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: "Login successful",
       token,
@@ -125,11 +142,16 @@ const loginUser = async (req, res) => {
     });
 
   } catch (error) {
-    res.status(500).json({
+    console.error("Login Error:", error);
+
+    return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Login failed"
     });
   }
 };
 
-module.exports = { registerUser, loginUser };
+module.exports = {
+  registerUser,
+  loginUser
+};

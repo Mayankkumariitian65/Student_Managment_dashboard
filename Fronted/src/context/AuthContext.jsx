@@ -1,50 +1,90 @@
 
-import { createContext, useContext, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useState
+} from "react";
+
 import API from "../services/api";
 
-const AuthContext = createContext();
+const AuthContext = createContext(null);
 
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem("user");
-    return saved ? JSON.parse(saved) : null;
-  });
+function getSavedUser() {
+  try {
+    const savedUser = localStorage.getItem("user");
+    return savedUser ? JSON.parse(savedUser) : null;
+  } catch {
+    localStorage.removeItem("user");
+    localStorage.removeItem("token");
+    return null;
+  }
+}
 
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(getSavedUser);
+
+  // LOGIN
   const login = async (email, password) => {
     const response = await API.post("/auth/login", {
-      email,
+      email: email.trim().toLowerCase(),
       password
     });
 
-    const { token, user } = response.data;
+    const { token, user: loggedInUser } = response.data;
 
+    if (!token || !loggedInUser?.id || !loggedInUser?.role) {
+      throw new Error("Invalid login response");
+    }
+
+    if (!["admin", "student"].includes(loggedInUser.role)) {
+      throw new Error("Invalid user role");
+    }
+
+    // Replace previous session
     localStorage.setItem("token", token);
-    localStorage.setItem("user", JSON.stringify(user));
-    setUser(user);
+    localStorage.setItem(
+      "user",
+      JSON.stringify(loggedInUser)
+    );
 
-    return user;
+    setUser(loggedInUser);
+
+    return loggedInUser;
   };
 
+  // REGISTER
   const register = async (name, email, password) => {
     return API.post("/auth/register", {
       name,
-      email,
+      email: email.trim().toLowerCase(),
       password
     });
   };
 
+  // LOGOUT
   const logout = () => {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
+
     setUser(null);
-    window.location.href = "/";
+
+    window.location.replace("/");
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, register, logout }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        login,
+        register,
+        logout
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
-};
+}
 
-export const useAuth = () => useContext(AuthContext);
+export function useAuth() {
+  return useContext(AuthContext);
+}
