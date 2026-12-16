@@ -6,7 +6,8 @@ const studentSchema = new mongoose.Schema(
     name: {
       type: String,
       required: true,
-      trim: true
+      trim: true,
+      maxlength: 100
     },
 
     email: {
@@ -14,13 +15,16 @@ const studentSchema = new mongoose.Schema(
       required: true,
       unique: true,
       lowercase: true,
-      trim: true
+      trim: true,
+      maxlength: 254,
+      match: /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     },
 
     age: {
       type: Number,
       required: true,
-      min: 1
+      min: 1,
+      max: 120
     },
 
     marks: {
@@ -33,13 +37,15 @@ const studentSchema = new mongoose.Schema(
     city: {
       type: String,
       required: true,
-      trim: true
+      trim: true,
+      maxlength: 100
     },
 
     department: {
       type: String,
       required: true,
-      trim: true
+      trim: true,
+      maxlength: 100
     }
   },
   {

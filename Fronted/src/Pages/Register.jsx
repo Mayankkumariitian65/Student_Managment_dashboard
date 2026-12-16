@@ -1,7 +1,7 @@
 
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 
 export default function Register() {
   const { register } = useAuth();
@@ -22,14 +22,15 @@ export default function Register() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     setError("");
     setLoading(true);
 
     try {
-      await register(form.name, form.email, form.password);
+      await register(form.name.trim(), form.email.trim(), form.password);
       navigate("/");
     } catch (err) {
-      setError(err.response?.data?.message || "Registration failed");
+      setError(err.response?.data?.message || err.message || "Registration failed");
     } finally {
       setLoading(false);
     }
@@ -50,18 +51,18 @@ export default function Register() {
 
         <form onSubmit={handleSubmit}>
           <label>Full Name</label>
-          <input name="name" placeholder="Your name"
+          <input name="name" placeholder="Your name" maxLength="100"
             value={form.name} onChange={handleChange} required />
 
           <label>Email Address</label>
-          <input name="email" type="email" placeholder="Your email"
+          <input name="email" type="email" placeholder="Your email" maxLength="254"
             value={form.email} onChange={handleChange} required />
 
           <label>Password</label>
           <input name="password" type="password"
             placeholder="Minimum 6 characters"
             value={form.password} onChange={handleChange}
-            minLength="6" required />
+            minLength="6" maxLength="72" required />
 
           <button className="primary-btn" disabled={loading}>
             {loading ? "Creating..." : "Create Account"}

@@ -345,8 +345,59 @@ button {
   margin-bottom: 20px;
 }
 
+.student-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(130px, 1fr));
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.student-filters .search-input {
+  grid-column: span 2;
+  max-width: none;
+  margin: 0;
+}
+
+.filter-input {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid #e5e5e5;
+  border-radius: 8px;
+  background: white;
+  color: #555;
+  font: inherit;
+  font-size: 13px;
+}
+
+.filter-input:focus {
+  border-color: #b91c1c;
+  outline: 2px solid #fee2e2;
+}
+
 .table-wrap {
   overflow-x: auto;
+}
+
+.pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+  color: #777;
+  font-size: 13px;
+}
+
+.pagination > div {
+  display: flex;
+  gap: 8px;
+}
+
+.pagination .cancel-btn:disabled,
+.actions button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
 }
 
 table {
@@ -460,6 +511,10 @@ td strong {
     grid-template-columns: 1fr;
   }
 
+  .student-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .form-grid {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -477,7 +532,16 @@ td strong {
     margin-bottom: 15px;
   }
 
-  .menu-label, .side-link, .sidebar-bottom {
+  .menu-label, .side-link {
+    display: none;
+  }
+
+  .sidebar-bottom {
+    display: flex;
+    margin-top: 10px;
+  }
+
+  .sidebar-bottom .user-info {
     display: none;
   }
 
@@ -502,6 +566,19 @@ td strong {
 
   .form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .student-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .student-filters .search-input {
+    grid-column: auto;
+  }
+
+  .pagination {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .auth-card {

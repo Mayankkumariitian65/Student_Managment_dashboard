@@ -7,9 +7,9 @@ import {
 } from "react-router-dom";
 
 import {
-  AuthProvider,
-  useAuth
+  AuthProvider
 } from "./context/AuthContext";
+import { useAuth } from "./context/useAuth";
 
 import Login from "./Pages/Login";
 import Register from "./Pages/Register";

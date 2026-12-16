@@ -1,7 +1,6 @@
-
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import API from "../services/api";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 
 const emptyForm = {
   name: "",
@@ -12,42 +11,110 @@ const emptyForm = {
   department: ""
 };
 
+const initialStats = {
+  totalStudents: 0,
+  averageMarks: 0,
+  departmentCount: 0,
+  departments: []
+};
+
 export default function Dashboard() {
   const { user, logout } = useAuth();
   const [students, setStudents] = useState([]);
+  const [stats, setStats] = useState(initialStats);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState("");
+  const [filters, setFilters] = useState({
+    city: "",
+    department: "",
+    minAge: "",
+    maxAge: "",
+    minMarks: "",
+    maxMarks: "",
+    sortBy: "createdAt",
+    sort: "desc",
+    limit: "10"
+  });
+  const [page, setPage] = useState(1);
+  const [totalStudents, setTotalStudents] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
   const [error, setError] = useState("");
 
   const isAdmin = user?.role === "admin";
 
-  const loadStudents = async () => {
+  const loadStudents = useCallback(async (signal) => {
     try {
-      setLoading(true);
-      const response = await API.get("/students");
-      setStudents(response.data.students || []);
+      const response = await API.get("/students", {
+        signal,
+        params: {
+          q: search.trim() || undefined,
+          ...Object.fromEntries(
+            Object.entries(filters).map(([key, value]) => [key, value || undefined])
+          ),
+          page,
+          limit: filters.limit
+        }
+      });
+
+      const data = response.data;
+      const lastPage = Math.max(1, data.totalPages || 0);
+      if (page > lastPage) {
+        setLoading(true);
+        setPage(lastPage);
+        return;
+      }
+
+      setStudents(data.students);
+      setTotalStudents(data.totalStudents);
+      setTotalPages(data.totalPages);
+      setStats(data.stats);
       setError("");
-    } catch (err) {
-      setError(err.response?.data?.message || "Could not load students");
+    } catch (requestError) {
+      if (requestError.code !== "ERR_CANCELED") {
+        setError(requestError.response?.data?.message || "Could not load students");
+      }
     } finally {
-      setLoading(false);
+      if (!signal.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, [filters, page, search]);
 
   useEffect(() => {
-    loadStudents();
-  }, []);
+    const controller = new AbortController();
+    // This effect synchronizes the table with the current API query.
+    // oxlint-disable-next-line react/set-state-in-effect
+    loadStudents(controller.signal);
+    return () => controller.abort();
+  }, [loadStudents, refreshKey]);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleFilterChange = (event) => {
+    const { name, value } = event.target;
+    setLoading(true);
+    setFilters((current) => ({ ...current, [name]: value }));
+    setPage(1);
+  };
 
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (saving) return;
+
+    setError("");
+    setSaving(true);
     const payload = {
       ...form,
+      name: form.name.trim(),
+      email: form.email.trim(),
       age: Number(form.age),
-      marks: Number(form.marks)
+      marks: Number(form.marks),
+      city: form.city.trim(),
+      department: form.department.trim()
     };
 
     try {
@@ -60,9 +127,13 @@ export default function Dashboard() {
       setForm(emptyForm);
       setEditingId(null);
       setShowForm(false);
-      await loadStudents();
-    } catch (err) {
-      setError(err.response?.data?.message || "Operation failed");
+      setLoading(true);
+      setPage(1);
+      setRefreshKey((key) => key + 1);
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || "Could not save student");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -70,34 +141,44 @@ export default function Dashboard() {
     setForm({
       name: student.name,
       email: student.email,
-      age: student.age,
-      marks: student.marks,
+      age: String(student.age),
+      marks: String(student.marks),
       city: student.city,
       department: student.department
     });
     setEditingId(student._id);
     setShowForm(true);
+    setError("");
   };
 
-  const deleteStudent = async (id) => {
-    if (!window.confirm("Are you sure you want to delete this student?")) return;
+  const deleteStudent = async (student) => {
+    if (!window.confirm(`Delete the student record for ${student.name}?`)) return;
 
+    setDeletingId(student._id);
+    setError("");
     try {
-      await API.delete(`/students/${id}`);
-      await loadStudents();
-    } catch (err) {
-      setError(err.response?.data?.message || "Delete failed");
+      await API.delete(`/students/${student._id}`);
+      setLoading(true);
+      setRefreshKey((key) => key + 1);
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || "Could not delete student");
+    } finally {
+      setDeletingId(null);
     }
   };
 
-  const filteredStudents = students.filter((student) =>
-    [student.name, student.email, student.city, student.department]
-      .some((value) => value?.toLowerCase().includes(search.toLowerCase()))
-  );
+  const startNewStudent = () => {
+    setForm(emptyForm);
+    setEditingId(null);
+    setShowForm((visible) => !visible);
+    setError("");
+  };
 
-  const averageMarks = students.length
-    ? Math.round(students.reduce((sum, s) => sum + s.marks, 0) / students.length)
-    : 0;
+  const cancelForm = () => {
+    setShowForm(false);
+    setEditingId(null);
+    setForm(emptyForm);
+  };
 
   return (
     <div className="dashboard">
@@ -132,22 +213,22 @@ export default function Dashboard() {
           <span className="role-pill">{user?.role}</span>
         </header>
 
-        {error && <div className="error-message">{error}</div>}
+        {error && <div className="error-message" role="alert">{error}</div>}
 
         <section className="stats-grid">
           <div className="stat-card">
             <span>Total Students</span>
-            <h2>{students.length}</h2>
-            <small>Registered students</small>
+            <h2>{stats.totalStudents}</h2>
+            <small>All registered student records</small>
           </div>
           <div className="stat-card">
             <span>Average Marks</span>
-            <h2>{averageMarks}%</h2>
+            <h2>{stats.averageMarks}%</h2>
             <small>Overall performance</small>
           </div>
           <div className="stat-card">
             <span>Departments</span>
-            <h2>{new Set(students.map(s => s.department)).size}</h2>
+            <h2>{stats.departmentCount}</h2>
             <small>Active departments</small>
           </div>
         </section>
@@ -156,14 +237,10 @@ export default function Dashboard() {
           <div className="section-heading">
             <div>
               <h2>Student Records</h2>
-              <p>Manage and view all student information</p>
+              <p>{totalStudents} matching records</p>
             </div>
             {isAdmin && (
-              <button className="primary-btn add-btn" onClick={() => {
-                setForm(emptyForm);
-                setEditingId(null);
-                setShowForm(!showForm);
-              }}>
+              <button className="primary-btn add-btn" onClick={startNewStudent}>
                 + Add Student
               </button>
             )}
@@ -176,71 +253,229 @@ export default function Dashboard() {
                 {["name", "email", "age", "marks", "city", "department"].map((field) => (
                   <input
                     key={field}
-                    type={["age", "marks"].includes(field) ? "number" : field === "email" ? "email" : "text"}
+                    aria-label={field.charAt(0).toUpperCase() + field.slice(1)}
+                    name={field}
+                    type={
+                      ["age", "marks"].includes(field) ? "number" :
+                      field === "email" ? "email" : "text"
+                    }
                     placeholder={field.charAt(0).toUpperCase() + field.slice(1)}
                     value={form[field]}
-                    onChange={(e) => setForm({ ...form, [field]: e.target.value })}
+                    onChange={(event) => setForm((current) => ({
+                      ...current,
+                      [field]: event.target.value
+                    }))}
                     required
-                    min={["age", "marks"].includes(field) ? "0" : undefined}
-                    max={field === "marks" ? "100" : undefined}
+                    maxLength={["name", "city", "department"].includes(field) ? 100 : 254}
+                    min={field === "age" ? "1" : field === "marks" ? "0" : undefined}
+                    max={field === "age" ? "120" : field === "marks" ? "100" : undefined}
+                    step={field === "marks" ? "any" : undefined}
                   />
                 ))}
               </div>
               <div className="form-actions">
-                <button className="primary-btn">{editingId ? "Update Student" : "Save Student"}</button>
-                <button type="button" className="cancel-btn" onClick={() => {
-                  setShowForm(false);
-                  setEditingId(null);
-                  setForm(emptyForm);
-                }}>Cancel</button>
+                <button className="primary-btn" disabled={saving}>
+                  {saving ? "Saving..." : editingId ? "Update Student" : "Save Student"}
+                </button>
+                <button type="button" className="cancel-btn" onClick={cancelForm} disabled={saving}>
+                  Cancel
+                </button>
               </div>
             </form>
           )}
 
-          <input
-            className="search-input"
-            placeholder="Search by name, email, city or department..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+          <div className="student-filters">
+            <input
+              className="search-input"
+              aria-label="Search student records"
+              placeholder="Search by name, email, city or department..."
+              maxLength={100}
+              value={search}
+              onChange={(event) => {
+                setLoading(true);
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+            />
+            <input
+              className="filter-input"
+              aria-label="Filter by city"
+              name="city"
+              placeholder="Filter by city"
+              value={filters.city}
+              onChange={handleFilterChange}
+            />
+            <select
+              className="filter-input"
+              aria-label="Filter by department"
+              name="department"
+              value={filters.department}
+              onChange={handleFilterChange}
+            >
+              <option value="">All departments</option>
+              {stats.departments.map((department) => (
+                <option key={department} value={department}>{department}</option>
+              ))}
+            </select>
+            <input
+              className="filter-input"
+              aria-label="Minimum age"
+              name="minAge"
+              type="number"
+              min="1"
+              max="120"
+              placeholder="Min age"
+              value={filters.minAge}
+              onChange={handleFilterChange}
+            />
+            <input
+              className="filter-input"
+              aria-label="Maximum age"
+              name="maxAge"
+              type="number"
+              min="1"
+              max="120"
+              placeholder="Max age"
+              value={filters.maxAge}
+              onChange={handleFilterChange}
+            />
+            <input
+              className="filter-input"
+              aria-label="Minimum marks"
+              name="minMarks"
+              type="number"
+              min="0"
+              max="100"
+              placeholder="Min marks"
+              value={filters.minMarks}
+              onChange={handleFilterChange}
+            />
+            <input
+              className="filter-input"
+              aria-label="Maximum marks"
+              name="maxMarks"
+              type="number"
+              min="0"
+              max="100"
+              placeholder="Max marks"
+              value={filters.maxMarks}
+              onChange={handleFilterChange}
+            />
+            <select
+              className="filter-input"
+              aria-label="Sort records by"
+              name="sortBy"
+              value={filters.sortBy}
+              onChange={handleFilterChange}
+            >
+              <option value="createdAt">Newest</option>
+              <option value="name">Name</option>
+              <option value="age">Age</option>
+              <option value="marks">Marks</option>
+              <option value="city">City</option>
+              <option value="department">Department</option>
+            </select>
+            <select
+              className="filter-input"
+              aria-label="Sort direction"
+              name="sort"
+              value={filters.sort}
+              onChange={handleFilterChange}
+            >
+              <option value="desc">Descending</option>
+              <option value="asc">Ascending</option>
+            </select>
+            <select
+              className="filter-input"
+              aria-label="Records per page"
+              name="limit"
+              value={filters.limit}
+              onChange={handleFilterChange}
+            >
+              <option value="10">10 per page</option>
+              <option value="25">25 per page</option>
+              <option value="50">50 per page</option>
+            </select>
+          </div>
 
           {loading ? <p>Loading students...</p> : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Student</th>
-                    <th>Email</th>
-                    <th>Age</th>
-                    <th>Marks</th>
-                    <th>City</th>
-                    <th>Department</th>
-                    {isAdmin && <th>Actions</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredStudents.map((student) => (
-                    <tr key={student._id}>
-                      <td><strong>{student.name}</strong></td>
-                      <td>{student.email}</td>
-                      <td>{student.age}</td>
-                      <td><span className="marks-pill">{student.marks}</span></td>
-                      <td>{student.city}</td>
-                      <td>{student.department}</td>
-                      {isAdmin && (
-                        <td className="actions">
-                          <button onClick={() => editStudent(student)}>Edit</button>
-                          <button className="delete-action" onClick={() => deleteStudent(student._id)}>Delete</button>
-                        </td>
-                      )}
+            <>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Student</th>
+                      <th>Email</th>
+                      <th>Age</th>
+                      <th>Marks</th>
+                      <th>City</th>
+                      <th>Department</th>
+                      {isAdmin && <th>Actions</th>}
                     </tr>
-                  ))}
-                  {filteredStudents.length === 0 && (
-                    <tr><td colSpan={isAdmin ? 7 : 6} className="empty-row">No students found</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {students.map((student) => (
+                      <tr key={student._id}>
+                        <td><strong>{student.name}</strong></td>
+                        <td>{student.email}</td>
+                        <td>{student.age}</td>
+                        <td><span className="marks-pill">{student.marks}</span></td>
+                        <td>{student.city}</td>
+                        <td>{student.department}</td>
+                        {isAdmin && (
+                          <td className="actions">
+                            <button onClick={() => editStudent(student)}>Edit</button>
+                            <button
+                              className="delete-action"
+                              disabled={deletingId === student._id}
+                              onClick={() => deleteStudent(student)}
+                            >
+                              {deletingId === student._id ? "Deleting..." : "Delete"}
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                    {students.length === 0 && (
+                      <tr>
+                        <td colSpan={isAdmin ? 7 : 6} className="empty-row">
+                          {stats.totalStudents === 0
+                            ? "No student records available"
+                            : "No students match these filters"}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div className="pagination">
+                <span>
+                  Page {Math.min(page, Math.max(totalPages, 1))} of {Math.max(totalPages, 1)}
+                </span>
+                <div>
+                  <button
+                    className="cancel-btn"
+                    disabled={page <= 1 || loading}
+                    onClick={() => {
+                      setLoading(true);
+                      setPage((current) => current - 1);
+                    }}
+                  >
+                    Previous
+                  </button>
+                  <button
+                    className="cancel-btn"
+                    disabled={page >= totalPages || loading}
+                    onClick={() => {
+                      setLoading(true);
+                      setPage((current) => current + 1);
+                    }}
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            </>
           )}
         </section>
       </main>

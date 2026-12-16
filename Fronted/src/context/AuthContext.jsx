@@ -1,23 +1,42 @@
 
-import {
-  createContext,
-  useContext,
-  useState
-} from "react";
-
+import { useState } from "react";
+import AuthContext from "./authContext";
 import API from "../services/api";
 
-const AuthContext = createContext(null);
-
 function getSavedUser() {
+  let savedUser;
+  let token;
   try {
-    const savedUser = localStorage.getItem("user");
-    return savedUser ? JSON.parse(savedUser) : null;
+    savedUser = localStorage.getItem("user");
+    token = localStorage.getItem("token");
   } catch {
-    localStorage.removeItem("user");
-    localStorage.removeItem("token");
     return null;
   }
+
+  let user;
+  try {
+    user = savedUser ? JSON.parse(savedUser) : null;
+  } catch {
+    user = null;
+  }
+
+  if (
+    token &&
+    user &&
+    typeof user.id === "string" &&
+    typeof user.name === "string" &&
+    ["admin", "student"].includes(user.role)
+  ) {
+    return user;
+  }
+
+  try {
+    localStorage.removeItem("user");
+    localStorage.removeItem("token");
+  } catch (error) {
+    console.error("Unable to clear saved authentication data:", error.name || "Error");
+  }
+  return null;
 }
 
 export function AuthProvider({ children }) {
@@ -30,7 +49,7 @@ export function AuthProvider({ children }) {
       password
     });
 
-    const { token, user: loggedInUser } = response.data;
+    const { token, user: loggedInUser } = response.data || {};
 
     if (!token || !loggedInUser?.id || !loggedInUser?.role) {
       throw new Error("Invalid login response");
@@ -55,7 +74,7 @@ export function AuthProvider({ children }) {
   // REGISTER
   const register = async (name, email, password) => {
     return API.post("/auth/register", {
-      name,
+      name: name.trim(),
       email: email.trim().toLowerCase(),
       password
     });
@@ -83,8 +102,4 @@ export function AuthProvider({ children }) {
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  return useContext(AuthContext);
 }
